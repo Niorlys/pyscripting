@@ -1,6 +1,6 @@
 import asyncio
 import random
-from httpx import AsyncClient, Limits, Timeout, Proxy
+from httpx import AsyncClient, Timeout
 from fake_useragent import UserAgent
 import requests
 
@@ -16,46 +16,44 @@ def load_proxies_from_source(url: str):
     return []
 
 
-URLS = ["https//:www.mifonoma:8091.com"]
+URLS = ["http://www.mifonoma.com:8091"]
 REQUEST_DELAY = (2, 5)  # pause between requests
 
 
-async def visit_url(client: AsyncClient, url: str, proxy: str):
+async def visit_url(url: str, proxy: str):
     ua = UserAgent().random
     headers = {"User-Agent": ua}
     try:
-        resp = await client.get(url, headers=headers, proxy=f"http://{proxy}", timeout=10) # type: ignore
-        print(f"[{proxy}] {url} -> {resp.status_code}")
-        return resp.status_code
+        async with AsyncClient(proxy=f"http://{proxy}", verify=False, timeout=Timeout(10)) as client:
+            resp = await client.get(url, headers=headers)
+            print(f"[{proxy}] {url} -> {resp.status_code}")
+            return resp.status_code
     except Exception as e:
         print(f"[{proxy}] Error in {url}: {e}")
         return None
 
-async def task_sem(sem: asyncio.Semaphore, client: AsyncClient, url: str, proxies: list):
+async def task_sem(sem: asyncio.Semaphore, url: str, proxies: list):
     async with sem:
         proxy = random.choice(proxies)
-        await visit_url(client, url, proxy)
+        await visit_url(url, proxy)
         await asyncio.sleep(random.uniform(*REQUEST_DELAY))
 
-async def main(visit_number:int = 5):
+async def main(visit_number: int = 100):
     proxies = load_proxies_from_source(FREE_PROXY_SOURCE)
     if not proxies:
         print("There are not proxies")
         return
 
-    # we should avoid saturating the system or raising fraud flags
-    limites = Limits(max_keepalive_connections=10, max_connections=50)
+    # Limit concurrent connections so we don't open too many streams locally
+    sem = asyncio.Semaphore(10)
 
-    async with AsyncClient(limits=limites, timeout=Timeout(10)) as client:
-        # This is to limit the number of concurrent tasks
-        sem = asyncio.Semaphore(10)
+    tasks = []
+    for url in URLS:
+        for _ in range(visit_number):
+            tasks.append(task_sem(sem, url, proxies))
 
-        tasks = []
-        for url in URLS:
-            for _ in range(visit_number):
-                tasks.append(task_sem(sem, client, url, proxies))
-
-        await asyncio.gather(*tasks)
+    print(f"Starting {visit_number} simulated visits for {len(URLS)} URLs (Total requests: {visit_number * len(URLS)})...")
+    await asyncio.gather(*tasks)
 
 if __name__ == "__main__":
     asyncio.run(main())
