@@ -16,15 +16,15 @@ def load_proxies_from_source(url: str):
     return []
 
 
-URLS = ["http://www.mifonoma.com:8091"]
+URLS = ["https://simpleworker.niorlysernestoc.workers.dev"]
 REQUEST_DELAY = (2, 5)  # pause between requests
 
 
-async def visit_url(url: str, proxy: str):
+async def visit_url(url: str, proxy: str|None = None):
     ua = UserAgent().random
     headers = {"User-Agent": ua}
     try:
-        async with AsyncClient(proxy=f"http://{proxy}", verify=False, timeout=Timeout(10)) as client:
+        async with AsyncClient(proxy=proxy, verify=False, timeout=Timeout(10)) as client:
             resp = await client.get(url, headers=headers)
             print(f"[{proxy}] {url} -> {resp.status_code}")
             return resp.status_code
@@ -34,15 +34,12 @@ async def visit_url(url: str, proxy: str):
 
 async def task_sem(sem: asyncio.Semaphore, url: str, proxies: list):
     async with sem:
-        proxy = random.choice(proxies)
+        proxy = random.choice(proxies) if proxies else None
         await visit_url(url, proxy)
         await asyncio.sleep(random.uniform(*REQUEST_DELAY))
 
 async def main(visit_number: int = 100):
     proxies = load_proxies_from_source(FREE_PROXY_SOURCE)
-    if not proxies:
-        print("There are not proxies")
-        return
 
     # Limit concurrent connections so we don't open too many streams locally
     sem = asyncio.Semaphore(10)
